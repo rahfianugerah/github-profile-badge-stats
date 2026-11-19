@@ -106,7 +106,7 @@ app/themes.py              the six palettes
 app/font/                  the subset WOFF2 and its OFL licence
 scripts/subset_font.py     builds app/font/ from the upstream font
 scripts/render_examples.py renders docs/examples/ from the test fixtures
-tests/                     test_scoring.py, test_render.py, test_api.py, data/*.json
+tests/                     test_scoring.py, test_render.py, test_api.py, fakes.py, data/*.json
 ```
 
 | Module | Satisfies |
@@ -135,12 +135,12 @@ Every card route takes `username`, `theme`, and `cache_seconds`. Each route's pa
 
 | Shared parameter | Rule |
 | :- | :- |
-| `username` | `^[A-Za-z0-9](?:[A-Za-z0-9]\|-(?=[A-Za-z0-9])){0,38}$`, compared and cached in lowercase |
+| `username` | 1 to 39 characters matching `^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$`, cached in lowercase |
 | `theme` | One of `dark`, `light`, `auto`, `dracula`, `gruvbox`, `matrix`. Default `dark` |
 | `cache_seconds` | An integer, clamped to the route's TTL range |
 | `repo`, `repos`, `exclude_repo` | Each name matches `^[A-Za-z0-9._-]{1,100}$` |
 | A list parameter | Comma-separated, trimmed, compared in lowercase |
-| A boolean parameter | `true` or `false` only |
+| A boolean parameter | `true` or `false`. Pydantic's other boolean words, such as `1` and `0`, are accepted too |
 
 The routes are unversioned on purpose. They are pasted into READMEs, so a short URL matters more than room for a second version, and a later change adds parameters instead of breaking paths.
 
@@ -167,13 +167,14 @@ query Profile($login: String!) {
       totalPullRequestReviewContributions
       contributionYears
     }
-    repositories(first: 100, ownerAffiliations: OWNER, orderBy: {field: STARGAZERS, direction: DESC}) {
+    repositories(first: 100, privacy: PUBLIC, ownerAffiliations: OWNER, orderBy: {field: STARGAZERS, direction: DESC}) {
       totalCount
       nodes {
         name
         description
         isFork
         isArchived
+        isPrivate
         stargazerCount
         forkCount
         pushedAt
@@ -187,7 +188,7 @@ query Profile($login: String!) {
 }
 ```
 
-**Round trip 2, commits by year.** GitHub reports contributions in windows of at most one year, so the query carries one alias per year listed in `contributionYears`, built at runtime with one pair of variables per year. Each window runs from `YYYY-01-01T00:00:00Z` to `YYYY-12-31T23:59:59Z`. The aliases sum to the all-time total, and the current year's alias is the current-year count. This avoids GitHub's REST commit search, which has its own limit of 30 requests per minute and counts commits differently.
+**Round trip 2, commits by year.** GitHub reports contributions in windows of at most one year, so the query carries one alias per year listed in `contributionYears`, built at runtime with one pair of variables per year. Each window runs from `YYYY-01-01T00:00:00Z` to `YYYY-12-31T23:59:59Z`, and the current year's window ends at the time of the request. The aliases sum to the all-time total, and the current year's alias is the current-year count. This avoids GitHub's REST commit search, which has its own limit of 30 requests per minute and counts commits differently.
 
 ```graphql
 query Commits($login: String!, $from0: DateTime!, $to0: DateTime!, $from1: DateTime!, $to1: DateTime!) {
@@ -200,12 +201,12 @@ query Commits($login: String!, $from0: DateTime!, $to0: DateTime!, $from1: DateT
 
 A year's commit count is `totalCommitContributions + restrictedContributionsCount`, per FR-STATS-05. GitHub exposes no private commit count, only a private contribution count across every contribution type, so the private part is an approximation.
 
-**Explicit repositories** (`repos` and `/api/pin`) take one more query with one alias per name. A missing name comes back as an `errors` entry with type `NOT_FOUND` on that alias, which becomes `repo_not_found`.
+**Explicit repositories** (`repos` and `/api/pin`) take one more query with one alias per name. A missing name comes back as an `errors` entry with type `NOT_FOUND` on that alias, which becomes `repo_not_found`. So does a private repository, which a token with scopes could otherwise see.
 
 ```graphql
 query Repos($login: String!, $r0: String!) {
   r0: repository(owner: $login, name: $r0) {
-    name description isFork isArchived stargazerCount forkCount pushedAt
+    name description isFork isArchived isPrivate stargazerCount forkCount pushedAt
     primaryLanguage { name color }
   }
 }
@@ -270,7 +271,7 @@ The inputs are all-time commits, pull requests, issues opened, reviews in the la
 
 Progress to the next tier is `(score - current threshold) / (next threshold - current threshold)`. At `SSS` it is 1. At `?` it is `score / C threshold`.
 
-The secret trophies have the tier `SECRET`, ranked above `SSS`, and appear only when earned:
+The secret trophies have the tier `SECRET` and appear only when earned, after the eight categories:
 
 | Trophy | Earned when |
 | :- | :- |
@@ -282,7 +283,7 @@ The secret trophies have the tier `SECRET`, ranked above `SSS`, and appear only 
 | Organizations | The user is a public member of 3 or more organizations |
 | Joined2020 | The account was created in 2020 |
 
-Tiles sort by `SECRET`, `SSS`, `SS`, `S`, `AAA`, `AA`, `A`, `B`, `C`, then `?`, keeping the table order within a tier.
+The eight category tiles sort by `SSS`, `SS`, `S`, `AAA`, `AA`, `A`, `B`, `C`, then `?`, keeping the table order within a tier. The earned secret trophies follow, in the order of the table above.
 
 **Languages.** Bytes per language are summed with `collections.Counter` over the non-fork repositories read, after removing `exclude_repo` and the `hide` languages. Each language's share is its bytes over the total of all languages. The top `langs_count` are listed, and the rest fold into a labelled `+[n] more` row, so no language is dropped silently.
 
@@ -320,11 +321,11 @@ Row = list[Span]
 - printable ASCII, U+0020 to U+007E
 - box drawing, U+2500 to U+257F
 - block elements, U+2580 to U+259F
-- the star U+2605, the fork U+2442, and the bullet U+25CF
+- the bullet U+25CF before a language name
 
-It is committed as `app/font/` in WOFF2 and embedded in each card as a base64 `@font-face`. GitHub shows a README image through `<img>`, which blocks external fonts but allows a `data:` URI. Where the font lacks a glyph, the script fails and names it. The renderer then draws the star as `*` and the fork as `Y`, and the coverage test pins that choice, per NFR-ALIGN-02.
+It is committed as `app/font/` in WOFF2, 6.5 KB, and embedded in each card as a base64 `@font-face`. GitHub shows a README image through `<img>`, which blocks external fonts but allows a `data:` URI. JetBrains Mono has no star (U+2605) and no fork (U+2442) glyph, so the cards draw them as `*` and `Y`. The script stops and names any code point of the charset the font lacks, and a test checks that every fixed glyph a card can draw is in the subset, per NFR-ALIGN-02.
 
-**4. Fixed metrics.** At a 14 px font size, `CELL_W` is the advance width divided by units-per-em, times 14. `LINE_H` is the `hhea` ascender minus the descender, divided by units-per-em, times 14. The subset script prints both values, and a test reads the font file and asserts the constants in `app/svg.py` match.
+**4. Fixed metrics.** At a 14 px font size, `CELL_W` is the advance width divided by units-per-em, times 14. `LINE_H` is the `hhea` ascender minus the descender, divided by units-per-em, times 14. The subset script prints both values, and a test reads the font file and asserts the constants in `app/svg.py` match. For JetBrains Mono they are 8.4 px and 18.48 px, with an ascent of 14.28 px. Its vertical box glyph reaches past the line height at both ends, so stacked rows join without a gap.
 
 **5. Every span is a positioned `tspan`.** One `<text>` per row, and inside it one `<tspan>` per span with its own `x`:
 
@@ -332,7 +333,7 @@ It is committed as `app/font/` in WOFF2 and embedded in each card as a base64 `@
 <text y="40"><tspan x="16" class="b">│</tspan><tspan x="32.8" class="k">Stars:</tspan><tspan x="89.2" class="m">.......</tspan><tspan x="152.2" class="v">342</tspan></text>
 ```
 
-`x` is `PAD + column * CELL_W` and `y` is `PAD + row * LINE_H + ascender`. A span of text from GitHub can only be wrong inside its own width; the next span and the border still land on their cells.
+`x` is `PAD + column * CELL_W` and `y` is `PAD + row * LINE_H + ascender`. A span of text from GitHub can only be wrong inside its own width; the next span and the border still land on their cells. Runs of two or more spaces are never emitted: each stretch of text between them gets its own `tspan` at its own cell, so the viewer's whitespace handling cannot shift anything.
 
 **6. The document.** Each card is a single SVG:
 
@@ -408,7 +409,7 @@ Each request starts at the next token in a round-robin counter and tries each to
 | A timeout or a connection error | Network failure | `upstream`, no retry |
 | Any other HTTP 5xx | GitHub failure | `upstream`, no retry |
 
-When every token has been tried or is cooling down, the request returns `rate_limited`. The httpx client is created once, with `base_url="https://api.github.com"`, a 3 s connect timeout, a 4 s read timeout, and a `User-Agent` naming the project. That way two sequential queries and the avatar fit inside the 10 s function limit.
+When every token has been tried or is cooling down, the request returns `rate_limited`. When every token was rejected rather than limited, it returns `upstream` with `GitHub rejected every token of this instance`, so an instance owner looks at the tokens and not at the limit. The httpx client is created once, with `base_url="https://api.github.com"`, a 3 s connect timeout, a 4 s read timeout, and a `User-Agent` naming the project. That way two sequential queries and the avatar fit inside the 10 s function limit.
 
 ## 11. Errors Render as Cards With HTTP 200
 
@@ -422,6 +423,7 @@ GitHub's image proxy shows any response other than HTTP 200 as a broken image, s
 | `forbidden` | `ALLOWED_USERNAMES` excludes the user | `error: this instance serves selected users only` | `hint: deploy your own instance` |
 | `rate_limited` | Every token is limited | `error: GitHub rate limit reached` | `hint: try again later, or deploy your own instance` |
 | `upstream` | GitHub timed out or failed | `error: GitHub did not answer` | `hint: try again later` |
+| `upstream` | GitHub rejected every token | `error: GitHub rejected every token of this instance` | `hint: the instance owner must replace PAT_1` |
 | `internal` | Anything else | `error: something went wrong` | `hint: open an issue if this persists` |
 
 An error card uses the requested theme when it is valid, and `dark` otherwise. An `internal` error is logged to stdout with its stack trace; the card itself never shows internal detail. The service never renders a data card with a missing number, per FR-ERR-05.
@@ -445,7 +447,7 @@ An error card uses the requested theme when it is valid, and `dark` otherwise. A
 }
 ```
 
-**Dependencies.** At runtime: `fastapi`, `httpx`, `pydantic-settings`, and `pillow`. For development, under `[project.optional-dependencies] dev`: `pytest`, `mypy`, `fonttools[woff]`, and `uvicorn[standard]` for running locally. Each is pinned to its current major with a bounded range at scaffold time, such as `fastapi>=0.115,<1.0`.
+**Dependencies.** At runtime: `fastapi`, `httpx`, `pydantic-settings`, and `pillow`. For development, under `[project.optional-dependencies] dev`: `pytest`, `mypy`, `fonttools[woff]`, and `uvicorn[standard]` for running locally. Each is pinned to its current major with a bounded range at scaffold time, such as `fastapi>=0.165,<1.0`.
 
 **Settings.**
 
@@ -484,9 +486,11 @@ Plain pytest functions, no fixtures framework, and no new mocking library:
 | `tests/test_render.py` | Equal row widths for every card and theme. The SVG parses with `xml.etree.ElementTree`. A hostile description is escaped. Every fixed glyph is in the font's `cmap`. The cell and line constants match the font. The CSP hash matches the style block. The dashboard stays under 80 KB. `auto` carries the light media query | NFR-ALIGN-01, NFR-ALIGN-02, NFR-SEC-01, NFR-SEC-03, NFR-SIZE-01, NFR-A11Y-01, FR-THEME-03 |
 | `tests/test_api.py` | Each route through FastAPI's `TestClient`: the content type, `Cache-Control`, `ETag`, and 304. `PAT_1` limited falling through to `PAT_2`. Every token limited. An unknown user. A missing repository. An unknown parameter. The avatar failing. `/health` making no GitHub request. No token in any response or log | FR-PARAM, FR-CACHE, FR-TOKEN, FR-ERR, FR-DASH-04, FR-HEALTH-01, NFR-SEC-02 |
 
-`scripts/render_examples.py` renders every card in every theme from the fixtures into `docs/examples/`. Those files are the README's images and the material for the visual check in NFR-ALIGN-03.
+`scripts/render_examples.py` renders every card in the dark theme, and the stats card in every theme, into `docs/examples/`, through the real app and the fake GitHub. Those files are the README's images and the material for the visual check in NFR-ALIGN-03.
 
-CI runs on every pull request with GitHub Actions: `pytest`, `mypy app`, and `pipx run pip-audit`. A high-severity audit finding fails the build.
+All three query shapes in section 5 have also been validated against GitHub's published GraphQL schema, since the fake cannot catch a field GitHub does not have.
+
+CI runs on every pull request with GitHub Actions: `pytest`, `mypy app api scripts`, and `pip-audit`. Any known vulnerability fails the build.
 
 ## 14. Documentation Ships With the Code
 
@@ -516,10 +520,13 @@ Each step lands as its own pull request into `dev`, and cites the codes it satis
 
 ## 16. Limits the README Will State
 
-- **Only the 100 most-starred owned repositories are read.** Stars and languages from the rest are not counted. Reading further pages would slow every uncached card; the PRD keeps it as an open question.
+- **Only the 100 most-starred public repositories are read.** Stars and languages from the rest are not counted. Reading further pages would slow every uncached card; the PRD keeps it as an open question.
 - **Reviews cover the last year only.** That is the only window GitHub's API reports for them.
 - **Private work counts only if the user shows it.** The private part of the commit count is GitHub's private contribution count, which spans every contribution type.
 - **`auto` follows the viewer's system preference**, not the theme chosen in GitHub's settings.
 - **Numbers lag by up to the cache lifetime**, one day for the stats card by default.
 - **Each instance caches on its own.** There is no shared cache, so a busy public instance can still run out of token budget.
 - **Text outside the font, such as CJK or emoji in a repository description, uses the viewer's fallback font.** It stays inside its own column but may look uneven.
+- **Stars and forks are marked `*` and `Y`**, because the font has neither glyph.
+- **`auto` draws the portrait for a dark background**, since an image's text cannot change with the media query.
+- **Box alignment has been checked in Chromium only.** Firefox and Safari are checked on the first preview deployment.
