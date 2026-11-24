@@ -291,7 +291,7 @@ app/font/                  the subset font and its licence
 scripts/subset_font.py     builds the subset font
 scripts/render_examples.py renders docs/example/ from the test fixtures
 tests/                     scoring, render, and API tests with a fake GitHub
-docs/                      PRD, SRS, technical plan
+docs/                      PRD, SRS, example cards
 docs/example/              the example cards this README shows
 ```
 
@@ -303,7 +303,7 @@ mypy app api scripts                    # strict type check
 python scripts/render_examples.py       # refresh docs/example/ after a visual change
 ```
 
-The product intent is in [docs/PRD.md](docs/PRD.md), the numbered requirements in [docs/SRS.md](docs/SRS.md), and the design in [docs/PLAN.md](docs/PLAN.md). How to send a change is in [CONTRIBUTING.md](CONTRIBUTING.md). Work branches from `dev`; `main` is what production runs.
+The product intent is in [docs/PRD.md](docs/PRD.md), and the numbered requirements in [docs/SRS.md](docs/SRS.md). How to send a change is in [CONTRIBUTING.md](CONTRIBUTING.md). Work branches from `dev`; `main` is what production runs.
 
 ## Known Limitations
 

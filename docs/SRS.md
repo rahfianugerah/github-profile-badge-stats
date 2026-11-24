@@ -47,7 +47,6 @@ GitHub Profile Stats is a web service that renders GitHub profile cards as SVG i
 ### 1.4 References
 
 - [PRD.md](PRD.md), the problem and the non-goals
-- [PLAN.md](PLAN.md), the technical design that satisfies these requirements
 - GitHub GraphQL API: `https://docs.github.com/en/graphql`
 - GitHub GraphQL rate limits: `https://docs.github.com/en/graphql/overview/rate-limits-and-node-limits-for-the-graphql-api`
 - Vercel Python runtime: `https://vercel.com/docs/functions/runtimes/python`
@@ -143,7 +142,7 @@ Priority is `Must` or `Should`. A release is not done while any `Must` row is un
 | Code | Requirement | Priority | Status |
 | :- | :- | :- | :- |
 | FR-BADGE-01 | `/api/badges` returns one badge for each of Stars, Commits, Followers, Issues, Pull Requests, Repositories, Reviews, and Experience, highest grade first, with ties in that order | Must | <code style="color: green">Done</code> |
-| FR-BADGE-02 | A category's grade is the highest step of its ladder in PLAN that its score reaches, from O-1 Second Lieutenant, which needs nothing, to General of the Army | Must | <code style="color: green">Done</code> |
+| FR-BADGE-02 | A category's grade is the highest step of its ladder in the README that its score reaches, from O-1 Second Lieutenant, which needs nothing, to General of the Army | Must | <code style="color: green">Done</code> |
 | FR-BADGE-03 | Each badge shows the grade's official insignia as pixel art, the category, the pay grade and title, the score, and a bar showing progress to the next grade | Must | <code style="color: green">Done</code> |
 | FR-BADGE-04 | Decorations follow the badges when earned: the Medal of Honor for any category at General of the Army, the Distinguished Service Medal for every category at Major or above, and the Service Ribbon for an account five years old or more | Should | <code style="color: green">Done</code> |
 | FR-BADGE-05 | `columns` sets the badges per row, from 1 to 8, defaulting to 3, and a short last row sits in the middle | Must | <code style="color: green">Done</code> |
@@ -191,7 +190,7 @@ Priority is `Must` or `Should`. A release is not done while any `Must` row is un
 | Code | Requirement | Priority | Status |
 | :- | :- | :- | :- |
 | FR-THEME-01 | Each theme defines background, border, text, key, value, muted, accent, positive, and negative colours, plus one colour per tier group: the S tiers, the A tiers, `B`, `C` and `?`, and `SECRET` | Must | <code style="color: red">Removed</code> |
-| FR-THEME-02 | `dark` is the default and uses the palette in PLAN | Must | <code style="color: green">Done</code> |
+| FR-THEME-02 | `dark` is the default and uses the palette in `app/themes.py` | Must | <code style="color: green">Done</code> |
 | FR-THEME-03 | `auto` renders the light colours when the viewer's browser prefers a light scheme, and the dark colours otherwise | Must | <code style="color: green">Done</code> |
 | FR-THEME-04 | Each theme defines background, border, text, key, value, muted, accent, positive, and negative colours, plus the gold and silver of the insignia | Must | <code style="color: green">Done</code> |
 
@@ -403,7 +402,7 @@ Error card, any route:
 - [x] FR-PARAM-01 and FR-PARAM-04: an invalid username and an unknown parameter each return the `invalid_param` error card, in an API test.
 - [x] FR-STATS-01 to FR-STATS-04: the stats card rendered from the fixture shows every row with the fixture's values, in an API test.
 - [x] FR-STATS-08: the overall rank is the average grade rounded down, in a scoring test.
-- [x] FR-BADGE-02: each step of every ladder in PLAN reaches its grade, and just below it the grade underneath, in a scoring test.
+- [x] FR-BADGE-02: each step of every ladder in the README reaches its grade, and just below it the grade underneath, in a scoring test.
 - [x] FR-BADGE-04: each decoration is awarded by its own rule, in a scoring test.
 - [x] NFR-ALIGN-04: every pixel of the badges lands on whole screen pixels, in a render test.
 - [x] FR-LANG-05: the listed shares and the `+[n] more` row add up to 100% within 0.1, in a scoring test.

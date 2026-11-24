@@ -37,3 +37,6 @@ node_modules/
 # Local agent entry points
 CLAUDE.md
 AGENTS.md
+
+# Technical plan, kept local
+docs/PLAN.md
