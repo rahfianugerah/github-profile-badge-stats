@@ -31,30 +31,17 @@ How the first release of GitHub Profile Stats is built: the modules, the GitHub 
 
 ## 1. What the Reference Projects Teach
 
-Two MIT-licensed projects solve parts of this problem with graphical cards. Their data logic is adapted here; their rendering is not, because their cards are graphical and these are text.
+Two open-source card services, github-readme-stats and github-profile-trophy, were read before this design for what goes wrong in a card service, not for how a card looks. **Nothing visual or numeric is taken from them**: no icon, layout, card design, trophy, tier, threshold, or formula. The cards, the officer ladders, the insignia, and the decorations are this project's own.
 
-**github-readme-stats** (anuraghazra):
+What reading them changed:
 
-| Part | Taken | Changed or not taken |
-| :- | :- | :- |
-| Rank formula | The weights, medians, CDFs, thresholds, and levels, verified against the reference's own test vectors | The commit median is always 1000, because commits here are all-time |
-| GraphQL fields | The stats, top-languages, and pin field shapes | Merged into one profile query instead of three fetchers |
-| Token variables | The `PAT_1` to `PAT_n` names, so self-hosters can reuse their settings | Not taken: the retry off-by-one that sends an empty token, the unanchored variable pattern, and the missing rotation on a REST 403 |
-| Cache headers | The per-card TTLs and their clamps, a one-day `stale-while-revalidate`, and the `CACHE_SECONDS` override | `ETag` and 304 are added |
-| Language aggregation | Non-fork owned repositories, top 10 languages per repository by size | Not taken: the per-language repository counter shared across languages. Shares are taken over all languages, not only the ones shown |
-| Error cards | SVG error cards served with HTTP 200 | The secondary message is escaped too |
-| Free-form styling | Nothing | Not taken: the unvalidated `border_radius` and gradient angle, and the crash on an unknown theme. Themes are a fixed list |
-
-**github-profile-trophy** (ryo-ma):
-
-| Part | Taken | Changed or not taken |
-| :- | :- | :- |
-| Tier thresholds | The eight categories and their thresholds, in section 6 | Commits are all-time instead of the last year. Experience is counted in years instead of 100-day units |
-| Secret trophies | All seven, with their conditions | None |
-| Progress to the next tier | The formula | None |
-| Token handling | Nothing | Not taken: fixed failover across two tokens that also retried a missing user |
-| Caching | Nothing | Not taken: the rendered-file cache in `/tmp` and the optional Redis cache. Error pages were HTML cached for 8 hours; here they are SVG cards cached for 10 minutes |
-| Escaping | Nothing, because it had none | Every value is escaped |
+| Failure seen | What this project does instead |
+| :- | :- |
+| A retry loop that sends an empty token once the real ones run out | Each real token is tried at most once, and nothing else is ever sent |
+| No rotation on a REST rate limit, and a retry for a user who does not exist | Limits and rejected tokens move to the next token; a missing user never does |
+| Style values written into the SVG raw, and a crash on an unknown theme | Themes are a fixed list, there are no free-form style parameters, and every value is escaped |
+| Error pages cached for hours | Error cards are cached for 10 minutes |
+| No ETag | Every card carries an ETag and answers 304 |
 
 ## 2. One Function Behind the Hosting Cache
 
@@ -98,14 +85,14 @@ api/index.py               Vercel entrypoint, re-exports app
 app/main.py                routes, query models, response headers
 app/settings.py            typed settings, collects PAT_n
 app/github.py              httpx client, token pool, queries, per-instance cache, avatar fetch
-app/scoring.py             rank, trophies, languages, top repositories
+app/scoring.py             officer grades, decorations, languages, top repositories
 app/ascii.py               cell grid: spans, rows, dot leaders, rules, boxes, bars, portrait
-app/cards.py               the six card layouts and the error card
+app/cards.py               the card layouts, the officer insignia, the decorations, the error card
 app/svg.py                 grid to SVG, font embedding, escaping, CSP hash
 app/themes.py              the six palettes
 app/font/                  the subset WOFF2 and its OFL licence
 scripts/subset_font.py     builds app/font/ from the upstream font
-scripts/render_examples.py renders docs/examples/ from the test fixtures
+scripts/render_examples.py renders docs/example/ from the test fixtures
 tests/                     test_scoring.py, test_render.py, test_api.py, fakes.py, data/*.json
 ```
 
@@ -114,10 +101,11 @@ tests/                     test_scoring.py, test_render.py, test_api.py, fakes.p
 | `app/main.py` | FR-PARAM-01 to FR-PARAM-05, FR-CACHE-01 to FR-CACHE-04, FR-ERR-01 to FR-ERR-04, FR-HEALTH-01, FR-ACCESS-01 |
 | `app/settings.py` | FR-TOKEN-01, FR-CACHE-04, FR-ACCESS-01 |
 | `app/github.py` | FR-TOKEN-02 to FR-TOKEN-06, FR-CACHE-05, FR-ERR-05, NFR-SEC-04 |
-| `app/scoring.py` | FR-STATS-03, FR-STATS-05, FR-TROPHY-02, FR-TROPHY-04, FR-TROPHY-07, FR-LANG-01, FR-LANG-04 to FR-LANG-06, FR-REPO-01 |
-| `app/ascii.py`, `app/cards.py` | FR-STATS-01 to FR-STATS-07, FR-TROPHY-01 to FR-TROPHY-06, FR-LANG-02, FR-LANG-03, FR-LANG-07, FR-REPO-02 to FR-REPO-05, FR-DASH-01 to FR-DASH-05, NFR-ALIGN-01 |
+| `app/scoring.py` | FR-STATS-05, FR-STATS-08, FR-BADGE-01, FR-BADGE-02, FR-BADGE-04, FR-LANG-01, FR-LANG-04 to FR-LANG-06, FR-REPO-01 |
+| `app/ascii.py`, `app/cards.py` | FR-STATS-01, FR-STATS-02, FR-STATS-04 to FR-STATS-07, FR-BADGE-03, FR-BADGE-05, FR-LANG-02, FR-LANG-03, FR-LANG-07, FR-REPO-02 to FR-REPO-05, FR-DASH-02 to FR-DASH-05, FR-DASH-07 to FR-DASH-09, NFR-ALIGN-01, NFR-ALIGN-04 |
 | `app/svg.py`, `app/font/` | NFR-ALIGN-02, NFR-SEC-01, NFR-SEC-03, NFR-SIZE-01, NFR-A11Y-01 |
-| `app/themes.py` | FR-THEME-01 to FR-THEME-03 |
+| `app/themes.py` | FR-THEME-02 to FR-THEME-04 |
+| `app/cards.py`, `app/svg.py` | FR-LANG-08, FR-STYLE-02, FR-STYLE-05 |
 
 ## 4. Seven Routes With Three Shared Parameters
 
@@ -126,17 +114,18 @@ Every card route takes `username`, `theme`, and `cache_seconds`. Each route's pa
 | Route | Own parameters | Default TTL | TTL clamp |
 | :- | :- | :- | :- |
 | `/api/stats` | `hide` | 1 day | 12 hours to 2 days |
-| `/api/trophies` | `columns` (1 to 8, default 4), `hide` | 1 day | 12 hours to 2 days |
-| `/api/top-langs` | `langs_count` (1 to 20, default 8), `hide`, `exclude_repo` | 6 days | 2 to 10 days |
+| `/api/badges` | `columns` (1 to 8, default 3), `hide` | 1 day | 12 hours to 2 days |
+| `/api/top-langs` | `langs_count` (1 to 20, default 8), `layout` (`bars` or `pie`), `hide`, `exclude_repo` | 6 days | 2 to 10 days |
 | `/api/top-repos` | `count` (1 to 10, default 4), `sort` (`stars` or `pushed`), `repos` | 2 days | 1 to 10 days |
 | `/api/pin` | `repo` (required) | 10 days | 1 to 10 days |
-| `/api/card` | `sections`, `avatar` (default `true`), and the section parameters above | 1 day | 12 hours to 2 days |
+| `/api/card` | `sections`, `avatar` (default `true`), `layout`, and the section parameters above | 1 day | 12 hours to 2 days |
 | `/health` | None | `no-store` | None |
 
 | Shared parameter | Rule |
 | :- | :- |
 | `username` | 1 to 39 characters matching `^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$`, cached in lowercase |
 | `theme` | One of `dark`, `light`, `auto`, `dracula`, `gruvbox`, `matrix`. Default `dark` |
+| `style` | `ascii` or `terminal`. Default `ascii` |
 | `cache_seconds` | An integer, clamped to the route's TTL range |
 | `repo`, `repos`, `exclude_repo` | Each name matches `^[A-Za-z0-9._-]{1,100}$` |
 | A list parameter | Comma-separated, trimmed, compared in lowercase |
@@ -218,72 +207,44 @@ query Repos($login: String!, $r0: String!) {
 
 `app/scoring.py` reads nothing and writes nothing. Its functions take the parsed GitHub data and return numbers, so every rule below is tested without a network.
 
-**Rank**, ported from github-readme-stats:
+**Officer grades.** Every category climbs its own ladder of eleven steps: the U.S. Army commissioned officer ranks of the official officer insignia chart, from O-1 Second Lieutenant to the five-star General of the Army. The steps follow a 1, 2.5, 5 scale chosen for this project, so each rank is a round number. O-1 needs nothing, so everyone starts as a Second Lieutenant.
 
-```python
-def exponential_cdf(x: float) -> float:
-    return 1 - 2 ** -x
+| Rank | Stars | Commits | Followers | Issues, Pull Requests | Repositories | Reviews | Experience, years |
+| :- | :- | :- | :- | :- | :- | :- | :- |
+| O-1 Second Lieutenant | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| O-2 First Lieutenant | 1 | 10 | 1 | 1 | 1 | 1 | 1 |
+| O-3 Captain | 10 | 50 | 10 | 10 | 5 | 5 | 2 |
+| O-4 Major | 25 | 100 | 25 | 25 | 10 | 10 | 3 |
+| O-5 Lieutenant Colonel | 50 | 250 | 50 | 50 | 20 | 25 | 4 |
+| O-6 Colonel | 100 | 500 | 100 | 100 | 30 | 50 | 5 |
+| O-7 Brigadier General | 250 | 1,000 | 250 | 250 | 40 | 100 | 7 |
+| O-8 Major General | 500 | 2,500 | 500 | 500 | 50 | 200 | 10 |
+| O-9 Lieutenant General | 1,000 | 5,000 | 1,000 | 1,000 | 75 | 300 | 12 |
+| O-10 General | 2,500 | 10,000 | 2,500 | 2,500 | 100 | 500 | 15 |
+| General of the Army | 10,000 | 25,000 | 10,000 | 5,000 | 200 | 1,000 | 18 |
 
-def log_normal_cdf(x: float) -> float:
-    return x / (1 + x)
+`grade(score, ladder)` returns the highest step the score reaches and the progress towards the next one; at General of the Army the progress is 1. Reviews count the last year, every other category all time, and Experience is the account's age in years. Badges sort by grade, highest first, with ties kept in ladder order.
 
-def rank(commits: int, prs: int, issues: int, reviews: int, stars: int, followers: int,
-         commits_median: float = 1000) -> tuple[str, float]:
-    score = (
-        2 * exponential_cdf(commits / commits_median)
-        + 3 * exponential_cdf(prs / 50)
-        + 1 * exponential_cdf(issues / 25)
-        + 1 * exponential_cdf(reviews / 2)
-        + 4 * log_normal_cdf(stars / 50)
-        + 1 * log_normal_cdf(followers / 10)
-    ) / 12
-    percentile = (1 - score) * 100
-    thresholds = [1, 12.5, 25, 37.5, 50, 62.5, 75, 87.5, 100]
-    levels = ["S", "A+", "A", "A-", "B+", "B", "B-", "C+", "C"]
-    return levels[next(i for i, t in enumerate(thresholds) if percentile <= t)], percentile
-```
+**Overall rank.** The stats card's rank is the officer rank of the average category grade, rounded down, shown with its pay grade, such as `O-6 Colonel`.
 
-The inputs are all-time commits, pull requests, issues opened, reviews in the last year, stars on owned repositories, and followers. These vectors are the tests, checked against a run of this exact function. The reference project's own vectors, which use a commit median of 250, all reproduce exactly, which proves the port.
+**Decorations.** Three, each with its own rule, shown after the badges when earned:
 
-| Commits, PRs, issues, reviews, stars, followers | Commit median | Level | Percentile |
-| :- | :- | :- | :- |
-| 0, 0, 0, 0, 0, 0 | 1000 | C | 100.0 |
-| 1000, 50, 25, 10, 50, 10 | 1000 | B+ | 46.09375 |
-| 500, 100, 50, 20, 200, 40 | 1000 | A- | 28.459917707275785 |
-| 1000, 200, 100, 40, 800, 160 | 1000 | A | 12.86765500610949 |
-| 1300, 1500, 4500, 1000, 600000, 50000 | 1000 | A+ | 6.7732138726339315 |
-| 125, 25, 10, 5, 25, 5 | 250 | B- | 65.02918514848255 |
-| 500, 100, 50, 20, 200, 40 | 250 | A | 20.841471354166664 |
-| 1300, 1500, 4500, 1000, 600000, 50000 | 250 | S | 0.4578556547153667 |
+| Decoration | Awarded for | Pixel design |
+| :- | :- | :- |
+| Medal of Honor | Any category at General of the Army | A light blue ribbon with white stars, holding a gold star |
+| Distinguished Service Medal | Every category at Major or above | A red, white, and blue ribbon, holding a gold medallion with a silver star |
+| Service Ribbon | An account five years old or more | A red, white, and blue ribbon bar with a gold device |
 
-**Trophy tiers**, ported from github-profile-trophy. A category's tier is the first tier, from `SSS` down, whose threshold the score reaches. Below `C` the tier is `?`.
+**Insignia.** Each grade's insignia is a bitmap drawn in pixels half a cell tall:
 
-| Category | Score | SSS | SS | S | AAA | AA | A | B | C |
-| :- | :- | :- | :- | :- | :- | :- | :- | :- | :- |
-| Stars | Stars on owned repositories | 2000 | 700 | 200 | 100 | 50 | 30 | 10 | 1 |
-| Commits | All-time commits | 4000 | 2000 | 1000 | 500 | 200 | 100 | 10 | 1 |
-| Followers | Followers | 1000 | 400 | 200 | 100 | 50 | 20 | 10 | 1 |
-| Issues | Issues opened | 1000 | 500 | 200 | 100 | 50 | 20 | 10 | 1 |
-| PullRequest | Pull requests opened | 1000 | 500 | 200 | 100 | 50 | 20 | 10 | 1 |
-| Repositories | Owned repositories, forks included | 50 | 45 | 40 | 35 | 30 | 20 | 10 | 1 |
-| Reviews | Pull request reviews in the last year | 70 | 57 | 45 | 30 | 20 | 8 | 3 | 1 |
-| Experience | Years since the account was created | 20 | 15 | 10 | 7.5 | 5 | 3 | 1.5 | 0.5 |
-
-Progress to the next tier is `(score - current threshold) / (next threshold - current threshold)`. At `SSS` it is 1. At `?` it is `score / C threshold`.
-
-The secret trophies have the tier `SECRET` and appear only when earned, after the eight categories:
-
-| Trophy | Earned when |
-| :- | :- |
-| MultiLanguage | 10 or more distinct languages across the owned repositories read |
-| AllSuperRank | Stars, Commits, Followers, Issues, PullRequest, Repositories, and Reviews are all at `S`, `SS`, or `SSS` |
-| AncientUser | The account was created in 2010 or earlier |
-| OGUser | The account was created in 2008 or earlier |
-| LongTimeUser | The account is at least 10 years old |
-| Organizations | The user is a public member of 3 or more organizations |
-| Joined2020 | The account was created in 2020 |
-
-The eight category tiles sort by `SSS`, `SS`, `S`, `AAA`, `AA`, `A`, `B`, `C`, then `?`, keeping the table order within a tier. The earned secret trophies follow, in the order of the table above.
+| Grade | Rank | Insignia |
+| :- | :- | :- |
+| O-1, O-2 | Second Lieutenant, First Lieutenant | One bar, gold then silver |
+| O-3 | Captain | Two silver bars joined by two links |
+| O-4, O-5 | Major, Lieutenant Colonel | An oak leaf, gold then silver |
+| O-6 | Colonel | A silver eagle |
+| O-7 to O-10 | Brigadier General to General | One to four silver stars in a row, smaller as their number grows |
+| Special | General of the Army | Five silver stars in a pentagon |
 
 **Languages.** Bytes per language are summed with `collections.Counter` over the non-fork repositories read, after removing `exclude_repo` and the `hide` languages. Each language's share is its bytes over the total of all languages. The top `langs_count` are listed, and the rest fold into a labelled `+[n] more` row, so no language is dropped silently.
 
@@ -325,7 +286,7 @@ Row = list[Span]
 
 It is committed as `app/font/` in WOFF2, 6.5 KB, and embedded in each card as a base64 `@font-face`. GitHub shows a README image through `<img>`, which blocks external fonts but allows a `data:` URI. JetBrains Mono has no star (U+2605) and no fork (U+2442) glyph, so the cards draw them as `*` and `Y`. The script stops and names any code point of the charset the font lacks, and a test checks that every fixed glyph a card can draw is in the subset, per NFR-ALIGN-02.
 
-**4. Fixed metrics.** At a 14 px font size, `CELL_W` is the advance width divided by units-per-em, times 14. `LINE_H` is the `hhea` ascender minus the descender, divided by units-per-em, times 14. The subset script prints both values, and a test reads the font file and asserts the constants in `app/svg.py` match. For JetBrains Mono they are 8.4 px and 18.48 px, with an ascent of 14.28 px. Its vertical box glyph reaches past the line height at both ends, so stacked rows join without a gap.
+**4. Whole-pixel metrics.** The font size is 15 px because JetBrains Mono's advance is then exactly 9 px, so `CELL_W` is 9. `LINE_H` is 20 px, the font's 19.8 px of ascent and descent rounded up, and `ASCENT` centres the glyphs in it. Both are whole pixels, and so is half a line, so every pixel of the pixel art lands on the screen's own grid and comes out the same size; a fractional cell, such as the 8.4 px of a 14 px font, makes some pixels a screen pixel wider than others. The vertical box glyph reaches past the line height at both ends, so stacked rows join without a gap. A test reads the font file and asserts all of this.
 
 **5. Every span is a positioned `tspan`.** One `<text>` per row, and inside it one `<tspan>` per span with its own `x`:
 
@@ -334,6 +295,10 @@ It is committed as `app/font/` in WOFF2, 6.5 KB, and embedded in each card as a 
 ```
 
 `x` is `PAD + column * CELL_W` and `y` is `PAD + row * LINE_H + ascender`. A span of text from GitHub can only be wrong inside its own width; the next span and the border still land on their cells. Runs of two or more spaces are never emitted: each stretch of text between them gets its own `tspan` at its own cell, so the viewer's whitespace handling cannot shift anything.
+
+**Blocks and two missing glyphs are shapes.** A run of `█`, `▀`, or `▄`, and each eighth-width bar character, is drawn as a rectangle on its cell instead of as text, so neighbouring blocks join without the faint seams anti-aliasing leaves between glyphs. The progress bars, the pixel pie, the insignia, and the decorations all rely on this: their pixels are half a cell tall, so a cell holds two, and a cell whose two pixels differ in colour draws both. The star U+2605 and the fork U+2442, which the font lacks, are drawn as vector paths in their cell.
+
+**The terminal style** draws a title bar above the grid, with the three window buttons and the window title, and wraps the card in a prompt line and a cursor line.
 
 **6. The document.** Each card is a single SVG:
 
@@ -367,13 +332,13 @@ A theme is a fixed palette in `app/themes.py`. `dark` follows the reference desi
 | `gruvbox` | `#282828` | `#504945` | `#ebdbb2` | `#fe8019` | `#83a598` | `#928374` | `#fabd2f` | `#b8bb26` | `#fb4934` |
 | `matrix` | `#0d0208` | `#003b00` | `#00ff41` | `#00ff41` | `#d6ffd6` | `#008f11` | `#39ff14` | `#00ff41` | `#ff3131` |
 
-| Theme | S tiers | A tiers | B | C and `?` | SECRET |
-| :- | :- | :- | :- | :- | :- |
-| `dark` | `#e3b341` | `#c9d1d9` | `#db6d28` | `#616e7f` | `#d2a8ff` |
-| `light` | `#9a6700` | `#57606a` | `#bc4c00` | `#6e7781` | `#8250df` |
-| `dracula` | `#f1fa8c` | `#f8f8f2` | `#ffb86c` | `#6272a4` | `#ff79c6` |
-| `gruvbox` | `#fabd2f` | `#ebdbb2` | `#d65d0e` | `#928374` | `#d3869b` |
-| `matrix` | `#39ff14` | `#00ff41` | `#00b82e` | `#008f11` | `#d6ffd6` |
+| Theme | Gold | Silver |
+| :- | :- | :- |
+| `dark` | `#e3b341` | `#c9d1d9` |
+| `light` | `#9a6700` | `#57606a` |
+| `dracula` | `#f1fa8c` | `#f8f8f2` |
+| `gruvbox` | `#fabd2f` | `#ebdbb2` |
+| `matrix` | `#39ff14` | `#d6ffd6` |
 
 `auto` writes the `dark` classes and repeats them with the `light` colours inside `@media (prefers-color-scheme: light)`. That media query follows the viewer's operating system or browser preference, not the theme chosen in GitHub's own settings, which an image cannot see.
 
@@ -482,11 +447,11 @@ Plain pytest functions, no fixtures framework, and no new mocking library:
 
 | File | Checks | Codes |
 | :- | :- | :- |
-| `tests/test_scoring.py` | The rank vectors in section 6. Each trophy threshold and the value one below it. Progress at the tier edges. The secret trophy conditions. Language shares summing to 100%. Repository sort orders | FR-STATS-03, FR-TROPHY-02, FR-TROPHY-04, FR-LANG-05, FR-REPO-01 |
-| `tests/test_render.py` | Equal row widths for every card and theme. The SVG parses with `xml.etree.ElementTree`. A hostile description is escaped. Every fixed glyph is in the font's `cmap`. The cell and line constants match the font. The CSP hash matches the style block. The dashboard stays under 80 KB. `auto` carries the light media query | NFR-ALIGN-01, NFR-ALIGN-02, NFR-SEC-01, NFR-SEC-03, NFR-SIZE-01, NFR-A11Y-01, FR-THEME-03 |
+| `tests/test_scoring.py` | Each step of every ladder and the value just below it. Progress between steps. The fixture's grades and order. The overall rank. Each decoration's rule. Language shares summing to 100%. Repository sort orders | FR-STATS-08, FR-BADGE-01, FR-BADGE-02, FR-BADGE-04, FR-LANG-05, FR-REPO-01 |
+| `tests/test_render.py` | Equal row widths for every card and theme. The SVG parses with `xml.etree.ElementTree`. Every pixel on whole screen pixels, and both colours of a two-colour cell. Every insignia and decoration mirror-symmetric and inside its tile. A hostile description is escaped. Every fixed glyph is in the font's `cmap`. The cell and line constants are whole pixels that hold the font. The CSP hash matches the style block. The dashboard stays under 80 KB. `auto` carries the light media query | NFR-ALIGN-01, NFR-ALIGN-02, NFR-ALIGN-04, NFR-SEC-01, NFR-SEC-03, NFR-SIZE-01, NFR-A11Y-01, FR-THEME-03, FR-BADGE-03 |
 | `tests/test_api.py` | Each route through FastAPI's `TestClient`: the content type, `Cache-Control`, `ETag`, and 304. `PAT_1` limited falling through to `PAT_2`. Every token limited. An unknown user. A missing repository. An unknown parameter. The avatar failing. `/health` making no GitHub request. No token in any response or log | FR-PARAM, FR-CACHE, FR-TOKEN, FR-ERR, FR-DASH-04, FR-HEALTH-01, NFR-SEC-02 |
 
-`scripts/render_examples.py` renders every card in the dark theme, and the stats card in every theme, into `docs/examples/`, through the real app and the fake GitHub. Those files are the README's images and the material for the visual check in NFR-ALIGN-03.
+`scripts/render_examples.py` renders every card, style, and option from the fixtures into `docs/example/`, through the real app and the fake GitHub, plus a ladder of every officer rank. Those files are this app's own output and the README's images, and the material for the visual check in NFR-ALIGN-03.
 
 All three query shapes in section 5 have also been validated against GitHub's published GraphQL schema, since the fake cannot catch a field GitHub does not have.
 
@@ -498,11 +463,11 @@ Written in step 6 of the build order, each in the same pull request as the code 
 
 | File | Holds |
 | :- | :- |
-| `README.md` | What it is, shown with the cards from `docs/examples/`. Copy-paste embed snippets, including a `<picture>` snippet for light and dark. Parameter tables for every route. Self-hosting with the Deploy button. Local setup. Known Limitations. The licence and credits to both reference projects |
+| `README.md` | What it is. Every example card from `docs/example/`, each under its copy-paste snippet, including a `<picture>` snippet for light and dark. Parameter tables for every route. Self-hosting with the Deploy button. Local setup. Known Limitations. The licence and credits to both reference projects |
 | `CONTRIBUTING.md` | Local setup and tests. The layout rules: equal row widths, glyphs from the font only. Conventional Commits with a `-` list body and no emoji. The flow: fork, branch as `<type>/<description>`, pull request into `dev`. AI assistance is welcome and credited with a `Co-Authored-By` trailer, and the contributor stays accountable for the change |
 | `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1. The enforcement contact is an open question in the PRD, so none is invented |
 | `SECURITY.md` | Reports through GitHub private vulnerability reporting. The supported version is the latest `main`. How tokens are held: environment settings only, never logged, never rendered, no scopes needed |
-| `LICENSE` | MIT, with the copyright notices of github-readme-stats and github-profile-trophy appended for the adapted logic. The font's OFL licence ships beside it in `app/font/` |
+| `LICENSE` | MIT. The font's OFL licence ships beside it in `app/font/` |
 
 ## 15. Build Order
 
@@ -513,8 +478,8 @@ Each step lands as its own pull request into `dev`, and cites the codes it satis
 | 1 | Scaffold: `pyproject.toml`, settings, `/health`, the Vercel files, `.env.example`, CI | FR-TOKEN-01, FR-HEALTH-01 |
 | 2 | Font subset, grid primitives, SVG renderer, render tests | NFR-ALIGN-01, NFR-ALIGN-02, NFR-SEC-01, NFR-SEC-03, NFR-A11Y-01 |
 | 3 | GitHub client, token pool, per-instance cache | FR-TOKEN-02 to FR-TOKEN-06, FR-CACHE-05, NFR-SEC-04 |
-| 4 | Scoring and its tests | FR-STATS-03, FR-TROPHY-02, FR-TROPHY-04, FR-LANG-05 |
-| 5 | The cards, one per pull request: stats, languages, trophies, repositories and pin, then the dashboard and portrait | FR-STATS, FR-LANG, FR-TROPHY, FR-REPO, FR-DASH, FR-THEME, FR-CACHE, FR-ERR |
+| 4 | Scoring and its tests | FR-STATS-08, FR-BADGE-02, FR-BADGE-04, FR-LANG-05 |
+| 5 | The cards, one per pull request: stats, languages, rank badges, repositories and pin, then the dashboard and portrait | FR-STATS, FR-LANG, FR-BADGE, FR-REPO, FR-DASH, FR-THEME, FR-CACHE, FR-ERR |
 | 6 | Documentation suite and examples | None. It describes the steps above |
 | 7 | Preview deployment, the visual and timing checks, then production | NFR-ALIGN-03, NFR-PERF-01, NFR-PERF-02 |
 
@@ -527,6 +492,6 @@ Each step lands as its own pull request into `dev`, and cites the codes it satis
 - **Numbers lag by up to the cache lifetime**, one day for the stats card by default.
 - **Each instance caches on its own.** There is no shared cache, so a busy public instance can still run out of token budget.
 - **Text outside the font, such as CJK or emoji in a repository description, uses the viewer's fallback font.** It stays inside its own column but may look uneven.
-- **Stars and forks are marked `*` and `Y`**, because the font has neither glyph.
+- **The two highest ranks are rare.** General and General of the Army need the top two steps of each ladder, such as 2,500 and 10,000 stars.
 - **`auto` draws the portrait for a dark background**, since an image's text cannot change with the media query.
 - **Box alignment has been checked in Chromium only.** Firefox and Safari are checked on the first preview deployment.

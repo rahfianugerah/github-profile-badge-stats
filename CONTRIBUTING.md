@@ -30,7 +30,7 @@ The local setup is in the README's [Setup](README.md#setup), step 3. Use a `.ven
 - **Draw only glyphs the embedded font has.** The font is a subset; a glyph outside it falls back to the reader's font and breaks the alignment. To add one, add its code point to `CHARSET` in `scripts/subset_font.py`, rebuild the font from the upstream JetBrains Mono file, and commit both.
 - **Measure in cells, not characters.** Use `cells()` and `fit()`; a CJK character takes two cells and a combining mark none.
 - **Never build markup by hand from GitHub data.** Text reaches the SVG only through `app/svg.py`, which escapes it.
-- **Refresh the examples after a visual change** with `python scripts/render_examples.py`, and commit the changed files in `docs/examples/`.
+- **Refresh the examples after a visual change** with `python scripts/render_examples.py`, and commit the changed files in `docs/example/`. They are the README's images, so a stale one shows the wrong card to every reader.
 - **Never log or render a token.** Log the setting's name, such as `PAT_2`, and nothing else.
 
 ## Tests
@@ -49,10 +49,10 @@ mypy app api scripts
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), written in English, with every change explained in a list.
 
 ```text
-fix(render): pad trophy rows when the last row has fewer tiles
+fix(render): centre the last row of badges when it has fewer tiles
 
-- Pad every row of the trophy grid to the widest one, so a short last row no longer
-  breaks NFR-ALIGN-01
+- Indent a short last row of the badge grid by half the missing width, so it sits in the middle,
+  for FR-BADGE-05
 ```
 
 - **Type:** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`, lowercase.
@@ -75,7 +75,7 @@ Co-Authored-By: <assistant name> <address>
 
 ## Pull Requests
 
-- Branch from `dev`, as `<type>/<description>` in kebab-case, such as `fix/trophy-row-padding`, and open the pull request into `dev`. `dev` is promoted to `staging` and then `main`, which is production.
+- Branch from `dev`, as `<type>/<description>` in kebab-case, such as `fix/badge-row-centring`, and open the pull request into `dev`. `dev` is promoted to `staging` and then `main`, which is production.
 - Keep one concern per pull request.
 - Describe it with three sections: **Summary** (what and why), **Changes** (one line per change), and **Test Plan** (the commands run and the requirement codes covered, as `- [x]` items).
 - For a visual change, attach before and after renders of the affected cards.

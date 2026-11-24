@@ -47,18 +47,20 @@ The owner, rahfianugerah, is the first daily user. The owner's own profile READM
 | # | Capability | What a user can do |
 | :- | :- | :- |
 | 1 | Stats card | Show their name, an overall rank, and the core counts: stars earned, commits this year and in total, pull requests, issues, repositories contributed to, followers, and repositories |
-| 2 | Trophy showcase | Show achievement tiers from C up to SSS for stars, commits, followers, issues, pull requests, repositories, reviews, and account age, each drawn as an ASCII cup with progress to the next tier, plus secret trophies that appear only once earned |
-| 3 | Languages card | Show their language share across their own repositories as ASCII progress bars with exact percentages |
+| 2 | Rank badges | Show each of stars, commits, followers, issues, pull requests, repositories, reviews, and account age as the U.S. Army officer rank it reaches, from Second Lieutenant to General of the Army, with that rank's insignia and progress to the next, plus decorations for three milestones |
+| 3 | Languages card | Show their language share across their own repositories as progress bars or a pie chart, with exact percentages |
 | 4 | Repositories card | Show their top repositories, or ones they name, each with its description, main language, stars, and forks, and pin a single repository as its own card |
 | 5 | Dashboard card | Show all of the above in one terminal layout, with their avatar drawn as an ASCII portrait they can turn off |
 | 6 | Themes | Pick a dark default, a light theme, an automatic theme that follows the viewer's light or dark preference, or one of a few terminal palettes |
 | 7 | Self-hosting | Deploy their own copy in one step with their own tokens, optionally limited to the usernames they choose |
 | 8 | Cards that stay up | Keep their cards showing under public load, because repeated requests are served from cache and the work is spread across several tokens |
+| 9 | Two styles | Show any card as ASCII text, or inside a terminal window |
 
 ## What Is Not Built
 
 | Left out | Why |
 | :- | :- |
+| Graphical cards in the manner of other card services | This project's cards are its own design, in text and pixels. Icons, layouts, trophies, and formulas from other card services are not used |
 | A web page or a card builder | The product is the image link. A builder is a second product to maintain, and the README documents every option instead |
 | Lines-of-code statistics | Counting lines needs every commit of every repository, which takes minutes and thousands of API calls per user. A card must answer in seconds |
 | WakaTime, gist, and organization cards | Each is another data source and another card to maintain, and nobody has asked for them yet |
@@ -82,7 +84,6 @@ The owner, rahfianugerah, is the first daily user. The owner's own profile READM
 - **GitHub's API is the only data source, and it has a budget.** Each token gets 5,000 GraphQL points per hour plus secondary limits on bursts, and every uncached card spends from it.
 - **GitHub shows README images through its own image proxy.** The proxy displays only images returned with HTTP 200, caches them on its own schedule, and an image it displays cannot load an external font or run a script. Everything a card needs has to be inside the image.
 - **Hosting is Vercel serverless functions, chosen by the owner.** Every request is short-lived, nothing persists between requests, and the free tier limits function duration and invocations.
-- **The rank formula and trophy thresholds are adapted from two MIT-licensed projects**, github-readme-stats and github-profile-trophy. Their copyright notices ship with this project.
 - **The repository is public and MIT-licensed.** Nothing private may enter it.
 
 ## Data
