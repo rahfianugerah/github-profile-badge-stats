@@ -14,13 +14,20 @@ from tests import fakes
 
 ROUTES = [
     "/api/stats?username=user-0001",
-    "/api/trophies?username=user-0001",
+    "/api/badges?username=user-0001",
     "/api/top-langs?username=user-0001",
     "/api/top-repos?username=user-0001",
     "/api/top-repos?username=user-0001&repos=dotfiles,web-hooks",
     "/api/pin?username=user-0001&repo=terminal-kit",
     "/api/card?username=user-0001",
     "/api/card?username=user-0001&theme=auto&sections=langs,stats&avatar=false",
+    "/api/stats?username=user-0001&style=terminal",
+    "/api/badges?username=user-0001&style=terminal&columns=4",
+    "/api/badges?username=user-0001&hide=experience,service",
+    "/api/top-langs?username=user-0001&layout=pie",
+    "/api/pin?username=user-0001&repo=terminal-kit&style=terminal",
+    "/api/card?username=user-0001&layout=pie&sections=badges,langs",
+    "/api/card?username=user-0001&style=terminal",
 ]
 
 
@@ -49,7 +56,7 @@ def test_every_route_serves_a_cacheable_svg(url: str) -> None:
 
 def test_stats_card_shows_the_fixture_numbers() -> None:
     text = client().get(ROUTES[0]).text
-    for value in ("user-0001@github", "Test User", "A+ top 8.5%", "342", "2,190", "412", "152", "133", "196", "95"):
+    for value in ("user-0001@github", "Test User", "O-6 Colonel", "342", "2,190", "412", "152", "133", "196", "95"):
         assert f">{value}<" in text, value
 
 
@@ -135,12 +142,17 @@ def test_a_missing_repository_returns_repo_not_found() -> None:
         "/api/stats?username=user-0001&theme=neon",
         "/api/stats?username=user-0001&colour=red",
         "/api/stats?username=user-0001&hide=everything",
-        "/api/trophies?username=user-0001&columns=9",
+        "/api/badges?username=user-0001&columns=9",
         "/api/top-langs?username=user-0001&langs_count=0",
         "/api/top-repos?username=user-0001&sort=random",
         "/api/top-repos?username=user-0001&repos=bad/name",
         "/api/pin?username=user-0001",
         "/api/card?username=user-0001&sections=wiki",
+        "/api/stats?username=user-0001&style=fancy",
+        "/api/badges?username=user-0001&design=badge",
+        "/api/badges?username=user-0001&hide=medal",
+        "/api/stats?username=user-0001&style=github",
+        "/api/top-langs?username=user-0001&layout=donut",
     ],
 )
 def test_bad_parameters_return_invalid_param(url: str) -> None:
@@ -151,6 +163,17 @@ def test_bad_parameters_return_invalid_param(url: str) -> None:
 
 def test_unknown_parameter_is_named_on_the_card() -> None:
     assert "colour" in client().get("/api/stats?username=user-0001&colour=red").text
+
+
+def test_the_old_trophies_route_is_gone() -> None:
+    assert client().get("/api/trophies?username=user-0001").status_code == 404
+
+
+def test_badges_card_lists_ranks_then_decorations() -> None:
+    text = client().get("/api/badges?username=user-0001").text
+    assert "O-9 Lieutenant General" in text and "Distinguished Service" in text and "Service Ribbon" in text
+    assert "Medal of Honor" not in text
+    assert "img-src" not in client().get("/api/card?username=user-0001").headers["content-security-policy"]
 
 
 def test_error_card_keeps_a_valid_theme() -> None:

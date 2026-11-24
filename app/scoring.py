@@ -1,6 +1,5 @@
-"""Rank, trophy tiers, language shares, and repository order, computed from parsed GitHub data."""
+"""Officer badges, language shares, and repository order, computed from parsed GitHub data."""
 
-import math
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -40,11 +39,12 @@ class Profile:
 
 
 @dataclass(frozen=True)
-class Trophy:
-    category: str
-    tier: str
+class Badge:
+    key: str
+    label: str
     score: float
-    progress: float
+    grade: int  # 0 for O-1 Second Lieutenant up to 10 for General of the Army
+    progress: float  # towards the next grade
 
 
 @dataclass(frozen=True)
@@ -54,96 +54,69 @@ class Share:
     percent: float
 
 
-LEVELS = ("S", "A+", "A", "A-", "B+", "B", "B-", "C+", "C")
-PERCENTILES = (1, 12.5, 25, 37.5, 50, 62.5, 75, 87.5, 100)
-TIERS = ("SSS", "SS", "S", "AAA", "AA", "A", "B", "C")
-THRESHOLDS: dict[str, tuple[float, ...]] = {
-    "Stars": (2000, 700, 200, 100, 50, 30, 10, 1),
-    "Commits": (4000, 2000, 1000, 500, 200, 100, 10, 1),
-    "Followers": (1000, 400, 200, 100, 50, 20, 10, 1),
-    "Issues": (1000, 500, 200, 100, 50, 20, 10, 1),
-    "PullRequest": (1000, 500, 200, 100, 50, 20, 10, 1),
-    "Repositories": (50, 45, 40, 35, 30, 20, 10, 1),
-    "Reviews": (70, 57, 45, 30, 20, 8, 3, 1),
-    "Experience": (20, 15, 10, 7.5, 5, 3, 1.5, 0.5),
+# The score each category needs for O-1 up to General of the Army, on a 1, 2.5, 5 scale of this project's own
+LADDERS: dict[str, tuple[str, tuple[float, ...]]] = {
+    "stars": ("Stars", (0, 1, 10, 25, 50, 100, 250, 500, 1000, 2500, 10000)),
+    "commits": ("Commits", (0, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000)),
+    "followers": ("Followers", (0, 1, 10, 25, 50, 100, 250, 500, 1000, 2500, 10000)),
+    "issues": ("Issues", (0, 1, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000)),
+    "prs": ("Pull Requests", (0, 1, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000)),
+    "repos": ("Repositories", (0, 1, 5, 10, 20, 30, 40, 50, 75, 100, 200)),
+    "reviews": ("Reviews", (0, 1, 5, 10, 25, 50, 100, 200, 300, 500, 1000)),
+    "experience": ("Experience", (0, 1, 2, 3, 4, 5, 7, 10, 12, 15, 18)),
 }
-SECRETS = ("MultiLanguage", "AllSuperRank", "AncientUser", "OGUser", "LongTimeUser", "Organizations", "Joined2020")
-
-
-def exponential_cdf(x: float) -> float:
-    return 1 - math.pow(2, -x)
-
-
-def log_normal_cdf(x: float) -> float:
-    return x / (1 + x)
-
-
-def rank(
-    commits: int, prs: int, issues: int, reviews: int, stars: int, followers: int, commits_median: float = 1000
-) -> tuple[str, float]:
-    """Level and percentile, lower is better, ported from github-readme-stats."""
-    score = (
-        2 * exponential_cdf(commits / commits_median)
-        + 3 * exponential_cdf(prs / 50)
-        + 1 * exponential_cdf(issues / 25)
-        + 1 * exponential_cdf(reviews / 2)
-        + 4 * log_normal_cdf(stars / 50)
-        + 1 * log_normal_cdf(followers / 10)
-    ) / 12
-    percentile = (1 - score) * 100
-    return LEVELS[next(i for i, p in enumerate(PERCENTILES) if percentile <= p)], percentile
 
 
 def stars(profile: Profile) -> int:
     return sum(repo.stars for repo in profile.repos)
 
 
-def rank_for(profile: Profile) -> tuple[str, float]:
-    p = profile
-    return rank(p.commits_total, p.pull_requests, p.issues, p.reviews, stars(p), p.followers)
-
-
-def tier(score: float, thresholds: tuple[float, ...]) -> tuple[str, float]:
-    """The highest tier the score reaches, and its progress towards the next one."""
-    for i, needed in enumerate(thresholds):
-        if score >= needed:
-            if i == 0:
-                return TIERS[0], 1.0
-            return TIERS[i], (score - needed) / (thresholds[i - 1] - needed)
-    return "?", max(score, 0) / thresholds[-1]
+def grade(score: float, ladder: tuple[float, ...]) -> tuple[int, float]:
+    """The highest grade whose score the ladder reaches, and the progress towards the next one."""
+    reached = max(i for i, needed in enumerate(ladder) if score >= needed) if score >= ladder[0] else 0
+    if reached == len(ladder) - 1:
+        return reached, 1.0
+    return reached, (max(score, ladder[0]) - ladder[reached]) / (ladder[reached + 1] - ladder[reached])
 
 
 def years_since(when: datetime, now: datetime) -> float:
     return (now - when).total_seconds() / (365.25 * 86400)
 
 
-def trophies(profile: Profile, now: datetime | None = None) -> list[Trophy]:
-    """The eight categories by tier, highest first, then every secret trophy earned."""
+def badges(profile: Profile, now: datetime | None = None) -> list[Badge]:
+    """One officer badge per category, highest grade first, ties kept in ladder order."""
     p = profile
-    years = years_since(p.created_at, now or datetime.now(UTC))
     scores: dict[str, float] = {
-        "Stars": stars(p), "Commits": p.commits_total, "Followers": p.followers, "Issues": p.issues,
-        "PullRequest": p.pull_requests, "Repositories": p.repositories, "Reviews": p.reviews, "Experience": years,
+        "stars": stars(p), "commits": p.commits_total, "followers": p.followers, "issues": p.issues,
+        "prs": p.pull_requests, "repos": p.repositories, "reviews": p.reviews,
+        "experience": years_since(p.created_at, now or datetime.now(UTC)),
     }
-    ranked: list[Trophy] = []
-    for name, thresholds in THRESHOLDS.items():
-        level, progress = tier(scores[name], thresholds)
-        ranked.append(Trophy(name, level, scores[name], progress))
-    ranked.sort(key=lambda t: (*TIERS, "?").index(t.tier))
+    earned = [Badge(key, label, scores[key], *grade(scores[key], ladder)) for key, (label, ladder) in LADDERS.items()]
+    return sorted(earned, key=lambda b: -b.grade)
 
-    joined = p.created_at.year
-    languages = {name for repo in p.repos if not repo.is_fork for name, _, _ in repo.languages}
-    all_super = all(t.tier in ("SSS", "SS", "S") for t in ranked if t.category != "Experience")
-    earned: dict[str, tuple[bool, float]] = {
-        "MultiLanguage": (len(languages) >= 10, len(languages)),
-        "AllSuperRank": (all_super, 7),
-        "AncientUser": (joined <= 2010, joined),
-        "OGUser": (joined <= 2008, joined),
-        "LongTimeUser": (years >= 10, years),
-        "Organizations": (p.organizations >= 3, p.organizations),
-        "Joined2020": (joined == 2020, joined),
+
+DECORATIONS = {  # key: name, and the reason it is awarded
+    "honor": ("Medal of Honor", "a General of the Army"),
+    "service": ("Distinguished Service", "every rank Major or up"),
+    "ribbon": ("Service Ribbon", "five years of service"),
+}
+
+
+def decorations(earned: list[Badge]) -> list[str]:
+    """The decorations a full set of badges earns, in the order of DECORATIONS."""
+    by_key = {b.key: b for b in earned}
+    won = {
+        "honor": any(b.grade == 10 for b in earned),
+        "service": bool(earned) and all(b.grade >= 3 for b in earned),
+        "ribbon": "experience" in by_key and by_key["experience"].score >= 5,
     }
-    return ranked + [Trophy(name, "SECRET", earned[name][1], 1.0) for name in SECRETS if earned[name][0]]
+    return [key for key in DECORATIONS if won[key]]
+
+
+def overall(profile: Profile, now: datetime | None = None) -> int:
+    """The overall grade: the average of the category grades, rounded down."""
+    earned = badges(profile, now)
+    return sum(b.grade for b in earned) // len(earned)
 
 
 def languages(profile: Profile, hide: frozenset[str] = frozenset(), exclude_repo: frozenset[str] = frozenset()) -> list[Share]:

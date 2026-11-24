@@ -56,7 +56,8 @@ def answer(query: str, variables: dict[str, Any]) -> dict[str, Any]:
     if query.startswith("query Profile"):
         if variables["login"].lower() != LOGIN:
             return {"data": {"user": None}, "errors": [not_found("user")]}
-        return load("profile.json")
+        body: dict[str, Any] = load("profile.json")
+        return body
     if query.startswith("query Commits"):
         per_year = load("commits.json")
         windows = {}

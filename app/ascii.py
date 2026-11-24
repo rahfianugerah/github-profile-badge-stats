@@ -10,6 +10,7 @@ class Span:
     text: str
     style: str = "t"
     color: str | None = None  # explicit fill, used for GitHub language colours
+    under: str | None = None  # the lower pixel's paint when a "▀" cell holds two colours
 
 
 Row = list[Span]
@@ -123,6 +124,45 @@ def wrap(text: str, width: int, max_lines: int) -> list[str]:
             last = last[:-1]
         lines = [*lines[: max_lines - 1], last.rstrip() + "..."]
     return lines
+
+
+Pixel = str | None  # a theme class such as "gold", a "#rrggbb" colour, or None for empty
+
+
+def paint(text: str, pixel: str, under: str | None = None) -> Span:
+    return Span(text, "a", pixel, under) if pixel.startswith("#") else Span(text, pixel, None, under)
+
+
+def pixel_rows(pixels: list[list[Pixel]]) -> list[Row]:
+    """A bitmap two pixels per cell tall, drawn with half blocks; a cell with two colours keeps both."""
+    rows: list[Row] = []
+    if len(pixels) % 2:
+        pixels = [*pixels, [None] * len(pixels[0])]
+    for top_row, bottom_row in zip(pixels[0::2], pixels[1::2]):
+        cells: list[tuple[str, str, str | None]] = []  # glyph, paint, lower paint
+        for top, bottom in zip(top_row, bottom_row):
+            if top and bottom:
+                cells.append(("█", top, None) if top == bottom else ("▀", top, bottom))
+            elif top:
+                cells.append(("▀", top, None))
+            elif bottom:
+                cells.append(("▄", bottom, None))
+            else:
+                cells.append((" ", "t", None))
+        row: Row = []
+        for glyph, pixel, under in cells:  # merge runs of one paint into one span
+            last = row[-1] if row else None
+            if last and (last.color or last.style) == pixel and last.under == under:
+                row[-1] = Span(last.text + glyph, last.style, last.color, under)
+            else:
+                row.append(paint(glyph, pixel, under))
+        rows.append(row)
+    return rows
+
+
+def bitmap(art: str, palette: dict[str, str]) -> list[list[Pixel]]:
+    """Pixels from lines of characters, each mapped through palette; anything else is empty."""
+    return [[palette.get(char) for char in line] for line in art.strip("\n").splitlines()]
 
 
 def portrait(image: bytes, columns: int, rows: int, background: str, dark: bool) -> list[str] | None:

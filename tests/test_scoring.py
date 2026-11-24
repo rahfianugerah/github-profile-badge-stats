@@ -1,4 +1,4 @@
-"""FR-STATS-03, FR-TROPHY-02, FR-TROPHY-04, FR-TROPHY-07, FR-LANG-05, FR-REPO-01, FR-STATS-07."""
+"""FR-STATS-03, FR-BADGE-01 to FR-BADGE-05, FR-LANG-05, FR-REPO-01, FR-STATS-07."""
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -6,79 +6,59 @@ from datetime import UTC, datetime
 import pytest
 
 from app import scoring
-from app.scoring import Repo
+from app.scoring import Badge
 from tests.fakes import NOW, profile
 
-RANK_VECTORS = [
-    ((0, 0, 0, 0, 0, 0), 1000, "C", 100.0),
-    ((1000, 50, 25, 10, 50, 10), 1000, "B+", 46.09375),
-    ((500, 100, 50, 20, 200, 40), 1000, "A-", 28.459917707275785),
-    ((1000, 200, 100, 40, 800, 160), 1000, "A", 12.86765500610949),
-    ((1300, 1500, 4500, 1000, 600000, 50000), 1000, "A+", 6.7732138726339315),
-    ((125, 25, 10, 5, 25, 5), 250, "B-", 65.02918514848255),
-    ((500, 100, 50, 20, 200, 40), 250, "A", 20.841471354166664),
-    ((1300, 1500, 4500, 1000, 600000, 50000), 250, "S", 0.4578556547153667),
-]
+
+@pytest.mark.parametrize("key", list(scoring.LADDERS))
+def test_each_ladder_step_reaches_its_grade_and_just_below_does_not(key: str) -> None:
+    _, ladder = scoring.LADDERS[key]
+    assert len(ladder) == 11 and list(ladder) == sorted(ladder)
+    for g, needed in enumerate(ladder):
+        assert scoring.grade(needed, ladder)[0] == g
+        if g:
+            assert scoring.grade(needed - 0.01, ladder)[0] == g - 1
 
 
-@pytest.mark.parametrize(("counts", "median", "level", "percentile"), RANK_VECTORS)
-def test_rank_reproduces_the_reference_vectors(counts: tuple[int, ...], median: int, level: str, percentile: float) -> None:
-    got_level, got_percentile = scoring.rank(*counts, commits_median=median)
-    assert got_level == level
-    assert got_percentile == pytest.approx(percentile, abs=1e-9)
+def test_progress_runs_from_one_step_to_the_next() -> None:
+    _, stars = scoring.LADDERS["stars"]
+    assert scoring.grade(0, stars) == (0, 0.0)
+    assert scoring.grade(75, stars) == (4, 0.5)
+    assert scoring.grade(10000, stars) == (10, 1.0)
+    assert scoring.grade(99999, stars) == (10, 1.0)
 
 
-@pytest.mark.parametrize("category", list(scoring.THRESHOLDS))
-def test_each_threshold_reaches_its_tier_and_just_below_does_not(category: str) -> None:
-    thresholds = scoring.THRESHOLDS[category]
-    for i, needed in enumerate(thresholds):
-        assert scoring.tier(needed, thresholds)[0] == scoring.TIERS[i]
-        below = scoring.TIERS[i + 1] if i + 1 < len(scoring.TIERS) else "?"
-        assert scoring.tier(needed - 0.01, thresholds)[0] == below
+def test_fixture_badges_sort_by_grade_highest_first() -> None:
+    earned = scoring.badges(profile(), NOW)
+    assert [(b.key, b.grade) for b in earned] == [
+        ("repos", 8), ("stars", 6), ("commits", 6), ("prs", 6), ("experience", 6), ("followers", 5), ("issues", 5), ("reviews", 5),
+    ]
 
 
-def test_progress_runs_from_the_current_threshold_to_the_next() -> None:
-    stars = scoring.THRESHOLDS["Stars"]
-    assert scoring.tier(150, stars) == ("AAA", 0.5)
-    assert scoring.tier(5000, stars) == ("SSS", 1.0)
-    assert scoring.tier(0, stars) == ("?", 0.0)
+def test_overall_rank_is_the_average_grade_rounded_down() -> None:
+    assert scoring.overall(profile(), NOW) == 5
 
 
-def test_categories_sort_by_tier_and_secrets_follow() -> None:
-    items = scoring.trophies(profile(), NOW)
-    categories = [t for t in items if t.tier != "SECRET"]
-    order = [(*scoring.TIERS, "?").index(t.tier) for t in categories]
-    assert len(categories) == 8 and order == sorted(order)
-    assert [t.category for t in items if t.tier == "SECRET"] == ["MultiLanguage", "Organizations"]
+def badge(key: str, grade: int, score: float = 1) -> Badge:
+    return Badge(key, key, score, grade, 0.0)
 
 
-def test_fixture_tiers() -> None:
-    tiers = {t.category: t.tier for t in scoring.trophies(profile(), NOW)}
-    assert tiers == {
-        "Repositories": "SSS", "Commits": "SS", "Reviews": "SS", "Stars": "S", "PullRequest": "S",
-        "Followers": "AAA", "Issues": "AAA", "Experience": "AAA", "MultiLanguage": "SECRET", "Organizations": "SECRET",
-    }
+def test_decorations_follow_their_own_rules() -> None:
+    assert scoring.decorations(scoring.badges(profile(), NOW)) == ["service", "ribbon"]
+    every_major = [badge(key, 3) for key in scoring.LADDERS]
+    assert scoring.decorations(every_major) == ["service"]
+    one_short = [*every_major[:-1], badge("experience", 2)]
+    assert scoring.decorations(one_short) == []
+    five_stars = [badge("stars", 10), *every_major[1:]]
+    assert scoring.decorations(five_stars) == ["honor", "service"]
+    veteran = [badge("experience", 5, score=5.0)]
+    assert scoring.decorations(veteran) == ["service", "ribbon"]
 
 
-@pytest.mark.parametrize(
-    ("created", "earned"),
-    [
-        (datetime(2008, 5, 1, tzinfo=UTC), {"AncientUser", "OGUser", "LongTimeUser"}),
-        (datetime(2010, 5, 1, tzinfo=UTC), {"AncientUser", "LongTimeUser"}),
-        (datetime(2011, 5, 1, tzinfo=UTC), {"LongTimeUser"}),
-        (datetime(2020, 5, 1, tzinfo=UTC), {"Joined2020"}),
-    ],
-)
-def test_account_age_secrets(created: datetime, earned: set[str]) -> None:
-    p = replace(profile(), created_at=created, organizations=0, repos=())
-    assert {t.category for t in scoring.trophies(p, NOW) if t.tier == "SECRET"} == earned
-
-
-def test_all_super_rank_needs_every_category_but_experience_at_s() -> None:
-    big = Repo("big", "", False, False, 5000, 0, "", None, None)
-    p = replace(profile(), followers=5000, issues=5000, pull_requests=5000, reviews=500, repositories=500, commits_total=9000, repos=(big,))
-    assert "AllSuperRank" in {t.category for t in scoring.trophies(p, NOW)}
-    assert "AllSuperRank" not in {t.category for t in scoring.trophies(replace(p, reviews=0), NOW)}
+def test_a_young_account_starts_as_second_lieutenant() -> None:
+    young = replace(profile(), created_at=datetime(2026, 11, 1, tzinfo=UTC))
+    experience = next(b for b in scoring.badges(young, NOW) if b.key == "experience")
+    assert experience.grade == 0
 
 
 def test_language_shares_cover_every_byte_and_skip_forks() -> None:

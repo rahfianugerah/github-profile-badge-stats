@@ -14,7 +14,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 from app import cards, scoring
 from app.github import CardError, GitHub
 from app.settings import get_settings
-from app.svg import render
+from app.svg import Rendered, render
 from app.themes import NAMES, palettes
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -30,7 +30,7 @@ app = FastAPI(title="GitHub Profile Stats", docs_url=None, redoc_url=None, opena
 DAY = 86400
 TTL = {  # default, minimum, maximum
     "stats": (DAY, DAY // 2, 2 * DAY),
-    "trophies": (DAY, DAY // 2, 2 * DAY),
+    "badges": (DAY, DAY // 2, 2 * DAY),
     "langs": (6 * DAY, 2 * DAY, 10 * DAY),
     "repos": (2 * DAY, DAY, 10 * DAY),
     "pin": (10 * DAY, DAY, 10 * DAY),
@@ -39,7 +39,7 @@ TTL = {  # default, minimum, maximum
 ERROR_TTL = 600
 LOGIN = r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
 REPO_NAME = r"^[A-Za-z0-9._-]{1,100}$"
-TROPHY_NAMES = tuple(name.lower() for name in (*scoring.THRESHOLDS, *scoring.SECRETS))
+BADGE_KEYS = (*scoring.LADDERS, *scoring.DECORATIONS)
 
 
 def split(value: object) -> tuple[str, ...]:
@@ -74,20 +74,25 @@ class CardQuery(BaseModel):
 
     username: Annotated[str, Field(min_length=1, max_length=39, pattern=LOGIN)]
     theme: Literal["dark", "light", "auto", "dracula", "gruvbox", "matrix"] = "dark"
+    style: Literal["ascii", "terminal"] = "ascii"
     cache_seconds: Annotated[int | None, Field(ge=0)] = None
+
+
+Layout = Literal["bars", "pie"]
 
 
 class StatsQuery(CardQuery):
     hide: StatHide = ()
 
 
-class TrophiesQuery(CardQuery):
-    columns: Columns = 4
-    hide: Annotated[Names, only(*TROPHY_NAMES)] = ()
+class BadgesQuery(CardQuery):
+    columns: Columns = 3
+    hide: Annotated[Names, only(*BADGE_KEYS)] = ()
 
 
 class LangsQuery(CardQuery):
     langs_count: LangsCount = 8
+    layout: Layout = "bars"
     hide: Names = ()
     exclude_repo: Annotated[Names, AfterValidator(repo_names)] = ()
 
@@ -105,8 +110,9 @@ class PinQuery(CardQuery):
 class DashboardQuery(CardQuery):
     sections: Annotated[Names, only(*cards.SECTIONS), Field(min_length=1)] = cards.SECTIONS
     avatar: bool = True
+    layout: Layout = "bars"
     hide: StatHide = ()
-    columns: Columns = 4
+    columns: Columns = 3
     langs_count: LangsCount = 8
     count: Count = 4
 
@@ -121,9 +127,7 @@ def cache_control(ttl: int, error: bool = False) -> str:
     return f"public, max-age={ttl}, s-maxage={ttl}, stale-while-revalidate={DAY}"
 
 
-def svg_response(request: Request, card: cards.Card, theme: str, ttl: int, error: str | None = None) -> Response:
-    base, light = palettes(theme)
-    out = render(card.rows, base, light, card.title, card.description)
+def svg_response(request: Request, out: Rendered, ttl: int, error: str | None = None) -> Response:
     body = out.svg.encode()
     etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
     headers = {
@@ -140,19 +144,27 @@ def svg_response(request: Request, card: cards.Card, theme: str, ttl: int, error
     return Response(body, media_type="image/svg+xml; charset=utf-8", headers=headers)
 
 
+def picture(card: cards.Card, query: CardQuery, command: str) -> Rendered:
+    """An ASCII card as an SVG, inside a terminal window when the style asks for one."""
+    if query.style == "terminal":
+        card = cards.terminal(card, query.username, f"github-stats {command}")
+    return render(card.rows, *palettes(query.theme), card.title, card.description, card.window)
+
+
 def error_response(request: Request, error: CardError) -> Response:
     theme = request.query_params.get("theme", "dark")
     card = cards.error(error.message, error.hint)
-    return svg_response(request, card, theme if theme in NAMES else "dark", ERROR_TTL, error.code)
+    out = render(card.rows, *palettes(theme if theme in NAMES else "dark"), card.title, card.description)
+    return svg_response(request, out, ERROR_TTL, error.code)
 
 
-async def serve(request: Request, query: CardQuery, kind: str, build: Callable[[], Awaitable[cards.Card]]) -> Response:
+async def serve(request: Request, query: CardQuery, kind: str, build: Callable[[], Awaitable[Rendered]]) -> Response:
     default, low, high = TTL[kind]
     ttl = default if query.cache_seconds is None else min(max(query.cache_seconds, low), high)
     try:
         if settings.allowed and query.username.lower() not in settings.allowed:
             raise CardError("forbidden", "this instance serves selected users only", "deploy your own instance")
-        return svg_response(request, await build(), query.theme, ttl)
+        return svg_response(request, await build(), ttl)
     except CardError as error:
         log.info("%s card failed: %s", kind, error.code)
         return error_response(request, error)
@@ -182,57 +194,59 @@ async def health() -> JSONResponse:
 
 @app.get("/api/stats")
 async def stats_route(request: Request, q: Annotated[StatsQuery, Query()]) -> Response:
-    async def build() -> cards.Card:
-        return cards.stats(await github.profile(q.username), frozenset(q.hide))
+    async def build() -> Rendered:
+        return picture(cards.stats(await github.profile(q.username), frozenset(q.hide)), q, "stats")
 
     return await serve(request, q, "stats", build)
 
 
-@app.get("/api/trophies")
-async def trophies_route(request: Request, q: Annotated[TrophiesQuery, Query()]) -> Response:
-    async def build() -> cards.Card:
-        profile = await github.profile(q.username)
-        items = [t for t in scoring.trophies(profile) if t.category.lower() not in q.hide]
-        return cards.trophy_card(profile.login, items, q.columns)
+@app.get("/api/badges")
+async def badges_route(request: Request, q: Annotated[BadgesQuery, Query()]) -> Response:
+    async def build() -> Rendered:
+        earned = scoring.badges(await github.profile(q.username))
+        shown = [b for b in earned if b.key not in q.hide]
+        awards = [key for key in scoring.decorations(earned) if key not in q.hide]
+        return picture(cards.badge_card(q.username, shown, awards, q.columns), q, "badges")
 
-    return await serve(request, q, "trophies", build)
+    return await serve(request, q, "badges", build)
 
 
 @app.get("/api/top-langs")
 async def languages_route(request: Request, q: Annotated[LangsQuery, Query()]) -> Response:
-    async def build() -> cards.Card:
+    async def build() -> Rendered:
         profile = await github.profile(q.username)
         shares = scoring.languages(profile, frozenset(q.hide), frozenset(q.exclude_repo))
-        return cards.language_card(profile.login, shares, q.langs_count)
+        return picture(cards.language_card(profile.login, shares, q.langs_count, q.layout), q, "langs")
 
     return await serve(request, q, "langs", build)
 
 
 @app.get("/api/top-repos")
 async def repos_route(request: Request, q: Annotated[ReposQuery, Query()]) -> Response:
-    async def build() -> cards.Card:
+    async def build() -> Rendered:
         if q.repos:
-            return cards.repo_card(q.username, await github.repos(q.username, q.repos))
+            return picture(cards.repo_card(q.username, await github.repos(q.username, q.repos)), q, "repos")
         profile = await github.profile(q.username)
-        return cards.repo_card(profile.login, scoring.top_repos(profile, q.count, q.sort))
+        return picture(cards.repo_card(profile.login, scoring.top_repos(profile, q.count, q.sort)), q, "repos")
 
     return await serve(request, q, "repos", build)
 
 
 @app.get("/api/pin")
 async def pin_route(request: Request, q: Annotated[PinQuery, Query()]) -> Response:
-    async def build() -> cards.Card:
-        return cards.pin_card((await github.repos(q.username, [q.repo]))[0])
+    async def build() -> Rendered:
+        repo = (await github.repos(q.username, [q.repo]))[0]
+        return picture(cards.pin_card(repo), q, f"pin {repo.name}")
 
     return await serve(request, q, "pin", build)
 
 
 @app.get("/api/card")
 async def dashboard_route(request: Request, q: Annotated[DashboardQuery, Query()]) -> Response:
-    async def build() -> cards.Card:
+    async def build() -> Rendered:
         profile = await github.profile(q.username)
         avatar = await github.avatar(profile.avatar_url) if q.avatar and "stats" in q.sections else None
-        options = cards.DashboardOptions(q.sections, frozenset(q.hide), q.columns, q.langs_count, q.count)
-        return cards.dashboard(profile, options, avatar, palettes(q.theme)[0])
+        options = cards.DashboardOptions(q.sections, frozenset(q.hide), q.columns, q.langs_count, q.count, q.layout)
+        return picture(cards.dashboard(profile, options, avatar, palettes(q.theme)[0]), q, "card")
 
     return await serve(request, q, "card", build)
